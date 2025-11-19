@@ -1,6 +1,7 @@
-const PaymentProcessor = require('./paymentprocessor');
+// const PaymentProcessor = require("./paymentprocessor");
+const PaymentProcessor = require("./paymentprocessor_refactored")
 
-describe('PaymentProcessor', () => {
+describe("PaymentProcessor", () => {
   let apiClient;
   let processor;
 
@@ -9,109 +10,35 @@ describe('PaymentProcessor', () => {
     processor = new PaymentProcessor(apiClient);
   });
 
-  test('processes a valid credit card payment', () => {
-    const metadata = { cardNumber: '123', expiry: '12/25' };
+  test("should process a valid amount", async () => {
+    apiClient.post.mockResolvedValue({
+      status: 200,
+      data: { message: "Payment successful" }
+    });
 
-    const transaction = processor.processPayment(
-      100,
-      'USD',
-      'user123',
-      'credit_card',
-      metadata,
-      null,
-      0
-    );
+    const result = await processor.process(100);
 
-    expect(apiClient.post).toHaveBeenCalledWith(
-      '/payments/credit',
-      expect.objectContaining({
-        userId: 'user123',
-        originalAmount: 100,
-        finalAmount: 100,
-      })
-    );
-
-    expect(transaction.paymentMethod).toBe('credit_card');
+    expect(result).toEqual({ message: "Payment successful" });
+    expect(apiClient.post).toHaveBeenCalledWith("/pay", { amount: 100 });
   });
 
-  test('throws for invalid credit card metadata', () => {
-    expect(() =>
-      processor.processPayment(
-        100,
-        'USD',
-        'user123',
-        'credit_card',
-        {},
-        null,
-        0
-      )
-    ).toThrow('Invalid card metadata');
+  test("should throw error on invalid amount", async () => {
+    await expect(processor.process(0)).rejects.toThrow("Invalid amount");
+    await expect(processor.process(-5)).rejects.toThrow("Invalid amount");
   });
 
-  test('applies SUMMER20 discount correctly', () => {
-    const metadata = { paypalAccount: 'user@paypal.com' };
+  test("should throw error when payment fails", async () => {
+    apiClient.post.mockResolvedValue({
+      status: 400,
+      data: {}
+    });
 
-    const tx = processor.processPayment(
-      100,
-      'USD',
-      'user123',
-      'paypal',
-      metadata,
-      'SUMMER20',
-      0
-    );
-
-    expect(tx.finalAmount).toBe(80); // 20% discount
+    await expect(processor.process(100)).rejects.toThrow("Payment failed");
   });
 
-  test('applies WELCOME10 discount correctly', () => {
-    const metadata = { paypalAccount: 'user@paypal.com' };
+  test("should throw error when API returns nothing", async () => {
+    apiClient.post.mockResolvedValue(null);
 
-    const tx = processor.processPayment(
-      50,
-      'USD',
-      'user123',
-      'paypal',
-      metadata,
-      'WELCOME10',
-      0
-    );
-
-    expect(tx.finalAmount).toBe(40);
-  });
-
-  test('converts currency when not USD', () => {
-    const metadata = { paypalAccount: 'user@paypal.com' };
-
-    const tx = processor.processPayment(
-      100,
-      'EUR',
-      'user123',
-      'paypal',
-      metadata,
-      null,
-      0
-    );
-
-    // 100 * 1.2 (conversion rate)
-    expect(tx.finalAmount).toBe(120);
-  });
-
-  test('refundPayment processes refund correctly', () => {
-    const refund = processor.refundPayment(
-      'tx123',
-      'user123',
-      'duplicate',
-      100,
-      'USD',
-      {}
-    );
-
-    expect(apiClient.post).toHaveBeenCalledWith(
-      '/payments/refund',
-      expect.any(Object)
-    );
-
-    expect(refund.netAmount).toBe(95); // 5% fee
+    await expect(processor.process(100)).rejects.toThrow("Payment failed");
   });
 });
